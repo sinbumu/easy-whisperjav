@@ -12,6 +12,7 @@ publish/
 # Portable settings and user-authored prompts
 config.json
 prompts/
+history/
 *.tmp
 
 # Generated subtitles, local media, logs and unpacked releases

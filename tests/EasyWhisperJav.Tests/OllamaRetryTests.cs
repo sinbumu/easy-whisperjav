@@ -80,6 +80,31 @@ public sealed class OllamaRetryTests
         Assert.AreEqual(1, handler.UnloadCalls);
     }
 
+    [TestMethod]
+    public async Task BoundsGenerationWhenBothSingleCueRecoveryRequestsHitTokenLimit()
+    {
+        var calls = 0;
+        using var client = new HttpClient(new OllamaHandler((_, body) =>
+        {
+            calls++;
+            if (calls < 5)
+                return Json(HttpStatusCode.OK, new { done_reason = "length", message = new { content = "partial" } });
+
+            var options = body.GetProperty("options");
+            Assert.AreEqual(256, options.GetProperty("num_predict").GetInt32());
+            Assert.AreEqual(1.22, options.GetProperty("repeat_penalty").GetDouble());
+            Assert.AreEqual(17, options.GetProperty("seed").GetInt32());
+            StringAssert.Contains(body.GetProperty("format").GetProperty("properties").GetProperty("text")
+                .GetProperty("pattern").GetString()!, "{1,64}");
+            return Json(HttpStatusCode.OK, new { done_reason = "stop", message = new { content = "{\"text\":\"괜찮아.\"}" } });
+        }));
+        var source = new Cue(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(12), "これは大丈夫");
+        var output = await new OllamaTranslator(client).TranslateAsync([source],
+            new AppSettings { Model = "test-model" }, "", _ => { }, default);
+        Assert.AreEqual(5, calls);
+        Assert.AreEqual(source with { Text = "괜찮아." }, output.Single());
+    }
+
     private static HttpResponseMessage Translation(int[] numbers) => Json(HttpStatusCode.OK, new
     {
         message = new { content = string.Join("\n\n", numbers.Select(number => $"#{number}\nTranslation>\n안녕하세요.")) }

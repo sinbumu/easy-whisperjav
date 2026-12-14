@@ -89,30 +89,42 @@ public sealed partial class OllamaTranslator(HttpClient client)
 
         async Task RecoverCueAsync(int index, string prior, string next)
         {
-            // A short, schema-constrained request drops the numbered batch framing that can cause repetition.
+            var korean = settings.TargetLanguage == "korean";
+            var koreanQuality = korean && settings.ValidateQuality;
+            var sourceText = source[index].Text;
+            var sourceLabel = settings.SourceLanguage == "japanese" ? "일본어" : settings.SourceLanguage;
+            var characterLimit = Math.Clamp(sourceText.Length, 16, 128) * 4;
             for (var attempt = 0; ; attempt++)
             {
                 token.ThrowIfCancellationRequested();
-                log($"자막 {index + 1} 단건 복구 · JSON 형식" + (attempt > 0 ? " · 문맥 최소화" : ""));
-                var languageRule = settings.TargetLanguage == "korean"
+                var bounded = attempt == 2;
+                var mode = attempt switch { 0 => "JSON 형식", 1 => "문맥 최소화", _ => "길이 제한 및 반복 억제" };
+                log($"자막 {index + 1} 단건 복구 · {mode}");
+                var languageRule = korean
                     ? "한글 대사와 필요한 숫자·문장부호만 사용하세요. 이름과 로마자 단어는 한글로 음역하거나 자연스러운 한국어로 옮기세요."
                     : $"Use only natural {settings.TargetLanguage} in subtitle text.";
-                var korean = settings.TargetLanguage == "korean";
-                var request = korean && attempt > 0
-                    ? $"다음 {settings.SourceLanguage} 대사 한 줄을 자연스러운 한국어로 옮기세요. 고유명사, 영문 및 외래어는 한글로 음역하세요. 응답에는 완성된 한국어 대사 한 줄을 넣으세요.\n\n원문 대사:\n{source[index].Text}"
-                    : $"""
+                var request = attempt switch
+                {
+                    2 => $"{sourceLabel} 문장을 한국어 구어체 자막 한 문장으로 번역하세요. 발화의 의미와 말투를 유지하고 한글로 적으세요.\n{sourceLabel}: {sourceText}\n한국어:",
+                    1 when korean => $"다음 {settings.SourceLanguage} 대사 한 줄을 자연스러운 한국어로 옮기세요. 고유명사, 영문 및 외래어는 한글로 음역하세요. 응답에는 완성된 한국어 대사 한 줄을 넣으세요.\n\n원문 대사:\n{sourceText}",
+                    _ => $"""
                         Translate exactly one subtitle from {settings.SourceLanguage} into {settings.TargetLanguage}.
                         {languageRule}
                         Return one concise subtitle in the JSON text field. Use one line. Do not repeat the subtitle or include labels, XML, explanations, or untranslated words.
                         {(attempt == 0 ? $"Use the surrounding lines only for meaning and register.\nPrevious translations:\n{prior}\nFollowing source lines:\n{next}" : "Translate the source subtitle alone and keep the speaker's register.")}
                         Source subtitle:
-                        {source[index].Text}
-                        """;
-                var schema = korean && settings.ValidateQuality ? KoreanSingleCueSchema : SingleCueSchema;
+                        {sourceText}
+                        """
+                };
+                var schema = bounded ? CreateKoreanCueSchema(characterLimit) : koreanQuality ? KoreanSingleCueSchema : SingleCueSchema;
+                var sampling = bounded ? new RecoverySampling(Math.Max(256, characterLimit * 3), 1.22, 17) : null;
                 try
                 {
-                    var answer = await ChatAsync(url, settings, request, 0, token, schema).ConfigureAwait(false);
+                    var answer = await ChatAsync(url, settings, request, bounded ? 0.45 : 0, token, schema, sampling)
+                        .ConfigureAwait(false);
                     var cue = source[index] with { Text = ReadSingleCue(answer) };
+                    if (bounded && cue.Text.Length > characterLimit)
+                        throw new FormatException("단건 자막이 복구 길이 한도를 초과했습니다.");
                     var result = SubtitleValidator.Validate([source[index]], [cue], settings.TargetLanguage);
                     if (settings.ValidateQuality && !result.IsClean) throw new FormatException(result.ToString());
                     output.Add(cue);
@@ -121,21 +133,32 @@ public sealed partial class OllamaTranslator(HttpClient client)
                 catch (Exception ex) when (ex is FormatException or RetryableOllamaException)
                 {
                     log($"자막 {index + 1} 단건 복구 실패 · {ex.Message}");
-                    if (attempt > 0)
+                    if (attempt >= (koreanQuality ? 2 : 1))
                         throw new InvalidOperationException($"자막 {index + 1} 번역 재시도 실패 · {ex.Message}", ex);
                 }
             }
         }
-
     }
 
-    private async Task<string> ChatAsync(Uri url, AppSettings settings, string prompt, double temperature, CancellationToken token, object? format = null)
+    private async Task<string> ChatAsync(Uri url, AppSettings settings, string prompt, double temperature, CancellationToken token, object? format = null, RecoverySampling? sampling = null)
     {
+        var options = new Dictionary<string, object>
+        {
+            ["num_ctx"] = settings.ContextTokens,
+            ["num_predict"] = sampling is null ? settings.MaxTokens : Math.Min(settings.MaxTokens, sampling.MaxTokens),
+            ["temperature"] = temperature
+        };
+        if (sampling is not null)
+        {
+            options["repeat_penalty"] = sampling.RepeatPenalty;
+            options["seed"] = sampling.Seed;
+        }
+
         var payload = new Dictionary<string, object>
         {
             ["model"] = settings.Model, ["stream"] = false,
             ["messages"] = new[] { new { role = "user", content = prompt } },
-            ["options"] = new { num_ctx = settings.ContextTokens, num_predict = settings.MaxTokens, temperature }
+            ["options"] = options
         };
         if (settings.DisableThinking) payload["think"] = false;
         if (format is not null) payload["format"] = format;
@@ -189,16 +212,26 @@ public sealed partial class OllamaTranslator(HttpClient client)
         additionalProperties = false
     };
 
-    private static readonly object KoreanSingleCueSchema = new
+    private static readonly object KoreanSingleCueSchema = CreateKoreanCueSchema();
+    private const string KoreanCueCharacters = "[가-힣0-9 .,!?'…“”‘’~·:;()–—-]";
+
+    private static object CreateKoreanCueSchema(int? characterLimit = null) => new
     {
         type = "object",
         properties = new
         {
-            text = new { type = "string", pattern = "^[가-힣0-9 .,!?'…“”‘’~·:;()–—-]+$", minLength = 1 }
+            text = new
+            {
+                type = "string",
+                pattern = "^" + KoreanCueCharacters + (characterLimit is int limit ? $"{{1,{limit}}}" : "+") + "$",
+                minLength = 1
+            }
         },
         required = new[] { "text" },
         additionalProperties = false
     };
+
+    private sealed record RecoverySampling(int MaxTokens, double RepeatPenalty, int Seed);
 
     private static string ReadSingleCue(string response)
     {

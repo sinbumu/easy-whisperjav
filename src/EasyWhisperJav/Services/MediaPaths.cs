@@ -48,6 +48,12 @@ public static class MediaPaths
         return Path.GetFullPath(Path.Combine(folder, Path.ChangeExtension(item.Name, ".srt")));
     }
 
+    public static SubtitlePaths GetSubtitlePaths(QueueItem item, AppSettings settings)
+    {
+        var translated = GetOutputPath(item, settings);
+        return new(translated, SourceSubtitlePath(translated, settings.SourceLanguage));
+    }
+
     public static IEnumerable<string> OutputFiles(QueueItem item, AppSettings settings)
     {
         var path = GetOutputPath(item, settings);

@@ -31,6 +31,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Settings = new();
             Status = $"설정을 읽지 못했습니다 · {ex.Message}";
         }
+        try
+        {
+            foreach (var entry in store.LoadHistory()) History.Add(entry);
+        }
+        catch (Exception ex) { Status = $"작업 히스토리를 읽지 못했습니다 · {ex.Message}"; }
         var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background,
             (_, _) => FlushLog(), dispatcher);
         timer.Start();
@@ -38,6 +43,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public AppSettings Settings { get; }
     public ObservableCollection<QueueItem> Jobs { get; } = [];
+    public ObservableCollection<HistoryEntry> History { get; } = [];
+    public string HistoryCount => $"기록 {History.Count}건";
     public ObservableCollection<string> Models { get; } = [];
     public string[] Sources { get; } = ["japanese", "korean", "english", "chinese"];
     public string[] Targets { get; } = ["korean", "english", "japanese", "chinese", "french", "spanish", "portuguese", "italian", "thai", "indonesian"];
@@ -97,6 +104,42 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (!IsIdle) return;
         foreach (var item in items.ToArray()) Jobs.Remove(item);
         SetBusy(false);
+    }
+
+    public void RefreshSubtitleStatus(QueueItem item)
+    {
+        var translated = (item.Subtitles ?? MediaPaths.GetSubtitlePaths(item, Settings)).Translated;
+        if (!File.Exists(translated) && item.State is JobState.Completed or JobState.Skipped)
+            item.SetState(JobState.Waiting, "번역 자막이 삭제되었습니다.");
+        SetBusy(false);
+    }
+
+    public void RemoveHistory(HistoryEntry entry)
+    {
+        try
+        {
+            store.RemoveHistory(entry);
+            History.Remove(entry);
+            Notify(nameof(HistoryCount));
+            Status = "선택한 작업 기록을 삭제했습니다.";
+        }
+        catch (Exception ex) { Status = $"작업 기록을 삭제하지 못했습니다 · {ex.Message}"; }
+    }
+
+    private void RecordCompleted(QueueItem item)
+    {
+        if (item.State != JobState.Completed || item.Subtitles is null) return;
+        var entry = new HistoryEntry(item.Path, item.Subtitles, DateTimeOffset.Now);
+        try
+        {
+            store.SaveHistory(entry);
+            Notify(nameof(SettingsLocation));
+        }
+        catch (Exception ex) { AddLog($"작업 기록을 저장하지 못했습니다 · {ex.Message}"); }
+        var previous = History.FirstOrDefault(record => record.RecordName == entry.RecordName);
+        if (previous is not null) History.Remove(previous);
+        History.Insert(0, entry);
+        Notify(nameof(HistoryCount));
     }
 
     public async Task ConnectAsync(bool detect, bool checkCli)
@@ -174,6 +217,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 (item, count) =>
                 {
                     finished = count;
+                    RecordCompleted(item);
                     AddLog(item.Detail);
                     Progress = count * 100 / selected.Length;
                     Notify(nameof(Progress));

@@ -13,6 +13,7 @@ public sealed class QueueItem(string path, string? scanRoot) : INotifyPropertyCh
 
     public JobState State { get; private set; } = JobState.Waiting;
     public string Detail { get; private set; } = "";
+    public SubtitlePaths? Subtitles { get; set; }
     public string Status => State switch
     {
         JobState.Waiting => "대기", JobState.Asr => "ASR 진행 중",

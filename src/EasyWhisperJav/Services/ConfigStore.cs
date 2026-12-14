@@ -6,11 +6,18 @@ namespace EasyWhisperJav.Services;
 public sealed class ConfigStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private readonly string portable = AppContext.BaseDirectory;
-    private readonly string fallback = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "easy-whisperjav");
+    private readonly string portable;
+    private readonly string fallback;
 
-    public ConfigStore() => DirectoryPath = CanWrite(portable) ? portable : fallback;
+    public ConfigStore() : this(AppContext.BaseDirectory, Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "easy-whisperjav")) { }
+
+    public ConfigStore(string portable, string fallback)
+    {
+        this.portable = portable;
+        this.fallback = fallback;
+        DirectoryPath = CanWrite(portable) ? portable : fallback;
+    }
     public string DirectoryPath { get; private set; }
     private string ConfigPath => Path.Combine(DirectoryPath, "config.json");
     public string DefaultPromptPath => Path.Combine(DirectoryPath, "prompts", "instructions.txt");
@@ -32,6 +39,27 @@ public sealed class ConfigStore
         WriteWithFallback(() => DefaultPromptPath, value);
         return DefaultPromptPath;
     }
+
+    public IReadOnlyList<HistoryEntry> LoadHistory() =>
+        HistoryFolders().Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.json"))
+            .Select(path => JsonSerializer.Deserialize<HistoryEntry>(File.ReadAllText(path), JsonOptions))
+            .OfType<HistoryEntry>().OrderByDescending(entry => entry.CompletedAt)
+            .DistinctBy(entry => entry.RecordName).ToArray();
+
+    public void SaveHistory(HistoryEntry entry) =>
+        WriteWithFallback(() => Path.Combine(DirectoryPath, "history", entry.RecordName),
+            JsonSerializer.Serialize(entry, JsonOptions));
+
+    public void RemoveHistory(HistoryEntry entry)
+    {
+        foreach (var folder in HistoryFolders().Where(Directory.Exists))
+            File.Delete(Path.Combine(folder, entry.RecordName));
+    }
+
+    private IEnumerable<string> HistoryFolders() => new[] { portable, fallback }
+        .Select(folder => Path.GetFullPath(Path.Combine(folder, "history")))
+        .Distinct(StringComparer.OrdinalIgnoreCase);
 
     private void WriteWithFallback(Func<string> path, string value)
     {

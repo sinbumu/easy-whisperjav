@@ -30,7 +30,10 @@ public static class QueueRunner
         {
             token.ThrowIfCancellationRequested();
             if (skips.TryGetValue(item, out var existing))
+            {
+                item.Subtitles = MediaPaths.GetSubtitlePaths(item, settings);
                 item.SetState(JobState.Skipped, existing);
+            }
             else if (conflicts.Contains(item))
                 item.SetState(JobState.Failed, "다른 큐 항목과 출력 경로가 같습니다. 출력 경로 또는 원본 자막 보관 설정을 확인하세요.");
             else
@@ -41,6 +44,8 @@ public static class QueueRunner
                 try
                 {
                     var result = await run(item);
+                    if (result.State is JobState.Completed or JobState.Skipped)
+                        item.Subtitles = MediaPaths.GetSubtitlePaths(item, settings);
                     item.SetState(result.State, result.Detail);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)

@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows.Input;
+using EasyWhisperJav.Services;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -184,6 +187,136 @@ public partial class MainWindow : Window
     }
     private void Cancel(object sender, RoutedEventArgs e) => vm.Cancel();
     private void Remove(object sender, RoutedEventArgs e) => vm.Remove(QueueGrid.SelectedItems.OfType<QueueItem>());
+
+    private void SetupQueueRow(object sender, DataGridRowEventArgs e)
+    {
+        var row = e.Row;
+        if (row.ContextMenu is not null) return;
+        var remove = new MenuItem { Header = "목록에서 삭제", Tag = "remove" };
+        var folder = new MenuItem { Header = "폴더 열기" };
+        var delete = new MenuItem { Header = "자막 삭제…", Tag = "delete" };
+        remove.Click += RemoveQueueItem;
+        folder.Click += OpenQueueFolder;
+        delete.Click += DeleteQueueSubtitles;
+
+        var menu = new ContextMenu();
+        menu.Items.Add(remove);
+        menu.Items.Add(folder);
+        menu.Items.Add(delete);
+        menu.Opened += (_, args) =>
+        {
+            menu.DataContext = row.Item;
+            QueueMenuOpened(menu, args);
+        };
+        row.ContextMenu = menu;
+        row.MouseDoubleClick += QueueRowDoubleClick;
+    }
+
+    private void SetupHistoryRow(object sender, DataGridRowEventArgs e)
+    {
+        var row = e.Row;
+        if (row.ContextMenu is not null) return;
+        var folder = new MenuItem { Header = "자막 폴더 열기" };
+        var remove = new MenuItem { Header = "기록 삭제" };
+        folder.Click += (_, _) =>
+        {
+            if (row.Item is HistoryEntry entry) OpenContainingFolder(entry.Subtitles.Translated);
+        };
+        remove.Click += (_, _) =>
+        {
+            if (row.Item is HistoryEntry entry) vm.RemoveHistory(entry);
+        };
+        var menu = new ContextMenu();
+        menu.Items.Add(folder);
+        menu.Items.Add(remove);
+        row.ContextMenu = menu;
+        row.MouseDoubleClick += (_, args) =>
+        {
+            if (args.ChangedButton != MouseButton.Left || row.Item is not HistoryEntry entry) return;
+            args.Handled = true;
+            OpenContainingFolder(entry.Subtitles.Translated);
+        };
+    }
+
+    private void OpenSelectedHistoryFolder(object sender, RoutedEventArgs e)
+    {
+        if (HistoryGrid.SelectedItem is HistoryEntry entry) OpenContainingFolder(entry.Subtitles.Translated);
+    }
+
+    private void RemoveSelectedHistory(object sender, RoutedEventArgs e)
+    {
+        if (HistoryGrid.SelectedItem is HistoryEntry entry) vm.RemoveHistory(entry);
+    }
+
+    private void QueueRowDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || sender is not DataGridRow { Item: QueueItem { State: JobState.Completed } item })
+            return;
+        e.Handled = true;
+        OpenContainingFolder(item.Path);
+    }
+
+    private void QueueMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu { DataContext: QueueItem item } menu) return;
+        var subtitles = item.Subtitles ?? MediaPaths.GetSubtitlePaths(item, vm.Settings);
+        foreach (var option in menu.Items.OfType<MenuItem>())
+        {
+            if (option.Tag as string == "remove") option.IsEnabled = vm.IsIdle;
+            if (option.Tag as string == "delete")
+                option.IsEnabled = vm.IsIdle && (File.Exists(subtitles.Translated) || File.Exists(subtitles.Source));
+        }
+    }
+
+    private void RemoveQueueItem(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: QueueItem item }) vm.Remove([item]);
+    }
+
+    private void OpenQueueFolder(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: QueueItem item }) OpenContainingFolder(item.Path);
+    }
+
+    private void OpenContainingFolder(string path)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(path);
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("파일이 있던 폴더를 찾을 수 없습니다.");
+            using var process = Process.Start(new ProcessStartInfo(folder!) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
+        { vm.Status = $"폴더를 열지 못했습니다 · {ex.Message}"; }
+    }
+
+    private void DeleteQueueSubtitles(object sender, RoutedEventArgs e)
+    {
+        if (!vm.IsIdle || sender is not MenuItem { DataContext: QueueItem item }) return;
+        try
+        {
+            var paths = SubtitleFiles.FindForDeletion(item, vm.Jobs, vm.Settings);
+            if (paths.Length == 0)
+            {
+                vm.Status = "삭제할 SRT 파일이 없습니다.";
+                return;
+            }
+            var message = "다음 SRT를 삭제하시겠습니까?\n\n" + string.Join("\n", paths);
+            if (MessageBox.Show(this, message, "자막 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                foreach (var path in paths) SubtitleFiles.Recycle(path);
+                vm.Status = $"자막 {paths.Length}개를 삭제했습니다.";
+            }
+            finally { vm.RefreshSubtitleStatus(item); }
+        }
+        catch (OperationCanceledException) { vm.Status = "자막 삭제를 취소했습니다."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+        { vm.Status = $"자막을 삭제하지 못했습니다 · {ex.Message}"; }
+    }
 
     private void PickWhisperExe()
     {
