@@ -1,0 +1,38 @@
+# Visual Studio and .NET
+.vs/
+*.user
+*.userosscache
+*.suo
+bin/
+obj/
+TestResults/
+artifacts/
+publish/
+
+# Portable settings and user-authored prompts
+config.json
+prompts/
+*.tmp
+
+# Generated subtitles, local media, logs and unpacked releases
+*.srt
+*.lrc
+*.subtrans
+*.log
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.mp4
+*.mkv
+*.avi
+*.webm
+*.exe
+
+# Local environment variables and signing keys
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
