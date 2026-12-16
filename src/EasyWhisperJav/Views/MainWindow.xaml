@@ -22,9 +22,11 @@
                             <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" IsEnabled="{Binding IsIdle}">
                                 <Button Content="파일 추가" Click="AddFiles"/>
                                 <Button Content="폴더 추가" Click="AddFolder"/>
+                                <Button Content="영상 OCR 영역 지정" Click="SelectVideoRegion"/>
                             </WrapPanel>
                             <StackPanel>
                                 <TextBlock Text="파일 또는 폴더를 여기에 놓으세요" FontWeight="SemiBold" FontSize="16"/>
+                                <TextBlock Text="영상은 음성과 화면 글자를 함께 번역합니다." Margin="0,3,0,0"/>
                                 <CheckBox Content="하위 폴더 검색" IsEnabled="{Binding IsIdle}"
                                     IsChecked="{Binding Settings.Recursive, NotifyOnSourceUpdated=True}"/>
                             </StackPanel>
@@ -42,6 +44,18 @@
                                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="상태" Binding="{Binding Status}" Width="115"/>
+                            <DataGridTemplateColumn Header="현재 단계 진행" Width="155">
+                                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <StackPanel Margin="6,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ProgressText}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                        <ProgressBar Height="4" Margin="0,3,0,0" Minimum="0" Maximum="100"
+                                                     Value="{Binding StageProgress, Mode=OneWay}"
+                                                     IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                     Foreground="{StaticResource Accent}"/>
+                                    </StackPanel>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="소요 시간" Binding="{Binding ElapsedDisplay}" SortMemberPath="Elapsed" Width="90"/>
                             <DataGridTemplateColumn Header="결과 / 경고" Width="3*">
                                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                                     <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis"
@@ -85,6 +99,7 @@
                                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="완료 시각" Binding="{Binding CompletedAt.LocalDateTime, StringFormat={}{0:yyyy-MM-dd HH:mm}}" Width="132"/>
+                            <DataGridTextColumn Header="소요 시간" Binding="{Binding ElapsedDisplay}" SortMemberPath="Elapsed" Width="90"/>
                             <DataGridTemplateColumn Header="번역 자막" Width="3*">
                                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
                                     <TextBlock Text="{Binding Subtitles.Translated}" ToolTip="{Binding Subtitles.Translated}"

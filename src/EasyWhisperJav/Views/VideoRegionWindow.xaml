@@ -1,0 +1,39 @@
+<Window x:Class="EasyWhisperJav.Views.VideoRegionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="영상 자막 영역" Width="860" Height="635" MinWidth="530" MinHeight="420"
+        WindowStartupLocation="CenterOwner" Background="#F2F4F9" FontFamily="Segoe UI, Malgun Gothic">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,12">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <TextBox x:Name="TimeBox" Width="65" Text="0" AutomationProperties.Name="미리보기 시각(초)"/>
+                <TextBlock Text="초" VerticalAlignment="Center" Margin="6,0,8,0"/>
+                <Button x:Name="LoadButton" Content="프레임 보기" Click="ReloadFrame"/>
+            </StackPanel>
+            <TextBlock Text="일본어 자막이 나타나는 영역을 드래그하세요." FontSize="15"
+                       FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+        <Border Grid.Row="1" Background="#20253C" Padding="4">
+            <Viewbox Stretch="Uniform">
+                <Canvas x:Name="FrameCanvas" Width="640" Height="360" Background="Transparent"
+                        MouseLeftButtonDown="StartRegion" MouseMove="DragRegion" MouseLeftButtonUp="EndRegion">
+                    <Image x:Name="Preview" Stretch="Fill" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="Overlay" Fill="#406F55EA" Stroke="#B9A8FF" StrokeThickness="3"
+                               IsHitTestVisible="False" Visibility="Collapsed"/>
+                </Canvas>
+            </Viewbox>
+        </Border>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <WrapPanel DockPanel.Dock="Right">
+                <Button Content="전체 화면 사용" Click="ClearRegion"/>
+                <Button Content="취소" IsCancel="True"/>
+                <Button x:Name="SaveButton" Content="영역 적용" Click="ApplyRegion" IsEnabled="False"
+                        Style="{StaticResource PrimaryButton}"/>
+            </WrapPanel>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+    </Grid>
+</Window>

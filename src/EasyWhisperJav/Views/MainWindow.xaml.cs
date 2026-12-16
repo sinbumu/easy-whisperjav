@@ -43,6 +43,8 @@ public partial class MainWindow : Window
         Field(connection, "번역 모델", Choice("Model", "Models", true),
             Button("모델 새로고침", async () => await vm.ConnectAsync(false, false)));
         connection.Children.Add(Button("WhisperJAV 자동 감지", async () => await vm.ConnectAsync(true, true)));
+        Field(connection, "OCR Python 경로", TextField("OcrPythonPath"),
+            Button("파일", PickOcrPython));
 
         var translation = Group("음성 인식 및 번역");
         var fields = new UniformGrid { Columns = 3 };
@@ -188,6 +190,27 @@ public partial class MainWindow : Window
     private void Cancel(object sender, RoutedEventArgs e) => vm.Cancel();
     private void Remove(object sender, RoutedEventArgs e) => vm.Remove(QueueGrid.SelectedItems.OfType<QueueItem>());
 
+    private void SelectVideoRegion(object sender, RoutedEventArgs e)
+    {
+        if (!vm.IsIdle) return;
+        if (QueueGrid.SelectedItem is not QueueItem item || !MediaPaths.IsVideo(item.Path))
+        {
+            vm.Status = "큐에서 영상 파일을 한 개 선택하세요.";
+            return;
+        }
+
+        var dialog = new VideoRegionWindow(item.Path, item.OcrRegion) { Owner = this };
+        if (dialog.ShowDialog() == true) vm.SetVideoRegion(item, dialog.Region);
+    }
+
+    private void PickOcrPython()
+    {
+        var picker = new OpenFileDialog { Filter = "Python 실행 파일|python.exe" };
+        if (picker.ShowDialog(this) != true) return;
+        vm.Settings.OcrPythonPath = picker.FileName;
+        vm.RefreshSettings();
+    }
+
     private void SetupQueueRow(object sender, DataGridRowEventArgs e)
     {
         var row = e.Row;
@@ -264,7 +287,7 @@ public partial class MainWindow : Window
         {
             if (option.Tag as string == "remove") option.IsEnabled = vm.IsIdle;
             if (option.Tag as string == "delete")
-                option.IsEnabled = vm.IsIdle && (File.Exists(subtitles.Translated) || File.Exists(subtitles.Source));
+                option.IsEnabled = vm.IsIdle && subtitles.All().Any(File.Exists);
         }
     }
 
@@ -298,10 +321,10 @@ public partial class MainWindow : Window
             var paths = SubtitleFiles.FindForDeletion(item, vm.Jobs, vm.Settings);
             if (paths.Length == 0)
             {
-                vm.Status = "삭제할 SRT 파일이 없습니다.";
+                vm.Status = "삭제할 자막 파일이 없습니다.";
                 return;
             }
-            var message = "다음 SRT를 삭제하시겠습니까?\n\n" + string.Join("\n", paths);
+            var message = "다음 자막을 삭제하시겠습니까?\n\n" + string.Join("\n", paths);
             if (MessageBox.Show(this, message, "자막 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                     MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;

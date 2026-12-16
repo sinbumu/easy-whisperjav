@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>easy-whisperjav</AssemblyName>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildProjectDirectory)=/_/src/EasyWhisperJav</PathMap>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
@@ -14,4 +14,7 @@
     <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Services/video_ocr.py" LogicalName="video_ocr.py" />
+  </ItemGroup>
 </Project>

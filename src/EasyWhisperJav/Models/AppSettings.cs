@@ -17,6 +17,7 @@ public record RunPreset
 public sealed record AppSettings : RunPreset
 {
     public string WhisperPath { get; set; } = "";
+    public string OcrPythonPath { get; set; } = "";
     public string OllamaEndpoint { get; set; } = "http://localhost:11434";
     public string Model { get; set; } = "";
     public string InstructionsPath { get; set; } = "";

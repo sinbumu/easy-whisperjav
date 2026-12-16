@@ -14,6 +14,7 @@ public sealed class OllamaRetryTests
     public async Task SplitsOnlyFailedRangeAfterRepeatedServerErrors()
     {
         var requested = new List<int[]>();
+        var completed = new List<int>();
         var handler = new OllamaHandler((numbers, _) =>
         {
             requested.Add(numbers);
@@ -25,10 +26,11 @@ public sealed class OllamaRetryTests
         var cues = Enumerable.Range(0, 4)
             .Select(i => new Cue(TimeSpan.FromSeconds(i), TimeSpan.FromSeconds(i + 1), "こんにちは")).ToArray();
         var translated = await new OllamaTranslator(client).TranslateAsync(cues,
-            new AppSettings { Model = "test-model", BatchSize = 2 }, "", _ => { }, default);
+            new AppSettings { Model = "test-model", BatchSize = 2 }, "", _ => { }, default, completed.Add);
 
         CollectionAssert.AreEqual(new[] { "1,2", "3,4", "3,4", "3", "4" },
             requested.Select(numbers => string.Join(",", numbers)).ToArray());
+        CollectionAssert.AreEqual(new[] { 2, 3, 4 }, completed);
         Assert.IsTrue(SubtitleValidator.Validate(cues, translated, "korean").IsClean);
         Assert.AreEqual(1, handler.UnloadCalls);
     }

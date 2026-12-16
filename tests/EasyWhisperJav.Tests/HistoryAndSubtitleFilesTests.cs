@@ -21,12 +21,15 @@ public sealed class HistoryAndSubtitleFilesTests
             File.WriteAllText(adjacent.Source, "source SRT");
             File.WriteAllText(exported.Translated, "second SRT");
             var older = new HistoryEntry(item.Path, adjacent, DateTimeOffset.UtcNow.AddMinutes(-2));
-            var latest = new HistoryEntry(item.Path, exported, DateTimeOffset.UtcNow.AddMinutes(-1));
+            var latest = new HistoryEntry(item.Path, exported, DateTimeOffset.UtcNow.AddMinutes(-1),
+                TimeSpan.FromHours(25) + TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(7));
             firstStore.SaveHistory(older);
             firstStore.SaveHistory(latest);
 
             var secondStore = new ConfigStore(folder.FullName, fallback);
             CollectionAssert.AreEqual(new[] { latest, older }, secondStore.LoadHistory().ToArray());
+            CollectionAssert.AreEqual(new[] { "25:04:07", "—" },
+                secondStore.LoadHistory().Select(entry => entry.ElapsedDisplay).ToArray());
             var updated = older with { CompletedAt = DateTimeOffset.UtcNow };
             secondStore.SaveHistory(updated);
             CollectionAssert.AreEqual(new[] { updated, latest }, secondStore.LoadHistory().ToArray());
@@ -56,6 +59,34 @@ public sealed class HistoryAndSubtitleFilesTests
 
             Assert.AreEqual(fallback, store.DirectoryPath);
             Assert.AreEqual(entry, new ConfigStore(blocked, fallback).LoadHistory().Single());
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public void PortableHistoryMigratesOnceAndDeletionStaysDeletedAcrossFolders()
+    {
+        var folder = Directory.CreateTempSubdirectory("easy-whisperjav-test-");
+        try
+        {
+            var first = folder.CreateSubdirectory("first");
+            var second = folder.CreateSubdirectory("second");
+            var data = Path.Combine(folder.FullName, "appdata");
+            var item = new QueueItem(Path.Combine(folder.FullName, "clip.wav"), null);
+            var entry = new HistoryEntry(item.Path, MediaPaths.GetSubtitlePaths(item, new()), DateTimeOffset.UtcNow.AddDays(-1));
+            var legacy = first.CreateSubdirectory("history");
+            File.WriteAllText(Path.Combine(legacy.FullName, "record.json"), System.Text.Json.JsonSerializer.Serialize(entry));
+
+            var firstStore = new ConfigStore(first.FullName, data);
+            Assert.AreEqual(entry, firstStore.LoadHistory().Single());
+            var secondStore = new ConfigStore(second.FullName, data);
+            Assert.AreEqual(entry, secondStore.LoadHistory().Single());
+            secondStore.RemoveHistory(entry);
+            Assert.AreEqual(0, firstStore.LoadHistory().Count);
+
+            var reprocessed = entry with { CompletedAt = DateTimeOffset.UtcNow.AddSeconds(1) };
+            secondStore.SaveHistory(reprocessed);
+            Assert.AreEqual(reprocessed, firstStore.LoadHistory().Single());
         }
         finally { folder.Delete(true); }
     }

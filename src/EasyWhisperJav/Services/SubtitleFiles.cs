@@ -8,14 +8,13 @@ public static class SubtitleFiles
     public static string[] FindForDeletion(QueueItem item, IEnumerable<QueueItem> jobs, AppSettings settings)
     {
         var subtitles = item.Subtitles ?? MediaPaths.GetSubtitlePaths(item, settings);
-        var candidates = new[] { subtitles.Translated, subtitles.Source }
+        var candidates = subtitles.All()
             .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         foreach (var other in jobs.Where(other => other != item))
         {
             var otherSubtitles = other.Subtitles ?? MediaPaths.GetSubtitlePaths(other, settings);
-            if (candidates.Contains(otherSubtitles.Translated, StringComparer.OrdinalIgnoreCase) ||
-                candidates.Contains(otherSubtitles.Source, StringComparer.OrdinalIgnoreCase))
+            if (candidates.Intersect(otherSubtitles.All(), StringComparer.OrdinalIgnoreCase).Any())
                 throw new IOException("다른 작업의 자막 경로와 겹쳐 삭제할 수 없습니다. 큐와 출력 설정을 확인하세요.");
         }
         return candidates;

@@ -17,6 +17,7 @@ history/
 
 # Generated subtitles, local media, logs and unpacked releases
 *.srt
+*.ass
 *.lrc
 *.subtrans
 *.log
@@ -32,6 +33,10 @@ history/
 *.exe
 
 # Local environment variables and signing keys
+.venv/
+.venv-gpu/
+__pycache__/
+*.pyc
 .env
 .env.*
 !.env.example

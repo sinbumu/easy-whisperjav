@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using EasyWhisperJav.Models;
 
 namespace EasyWhisperJav.Services;
@@ -29,6 +30,7 @@ public static class QueueRunner
         foreach (var item in selected)
         {
             token.ThrowIfCancellationRequested();
+            item.SetElapsed(null);
             if (skips.TryGetValue(item, out var existing))
             {
                 item.Subtitles = MediaPaths.GetSubtitlePaths(item, settings);
@@ -41,6 +43,7 @@ public static class QueueRunner
                 run ??= await prepare();
                 token.ThrowIfCancellationRequested();
                 starting(item);
+                var started = Stopwatch.GetTimestamp();
                 try
                 {
                     var result = await run(item);
@@ -54,6 +57,10 @@ public static class QueueRunner
                     throw;
                 }
                 catch (Exception ex) { item.SetState(JobState.Failed, ex.Message); }
+                finally
+                {
+                    if (item.State != JobState.Skipped) item.SetElapsed(Stopwatch.GetElapsedTime(started));
+                }
             }
             finished(item, ++count);
         }

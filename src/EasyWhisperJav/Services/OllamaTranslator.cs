@@ -8,7 +8,7 @@ namespace EasyWhisperJav.Services;
 public sealed partial class OllamaTranslator(HttpClient client)
 {
     public async Task<IReadOnlyList<Cue>> TranslateAsync(IReadOnlyList<Cue> source, AppSettings settings,
-        string instructions, Action<string> log, CancellationToken token)
+        string instructions, Action<string> log, CancellationToken token, Action<int>? progress = null)
     {
         var url = new Uri(EnvironmentDetector.LocalEndpoint(settings.OllamaEndpoint), "api/chat");
         var (prompt, retryPrompt) = TranslationPrompt.Instructions(instructions);
@@ -67,6 +67,7 @@ public sealed partial class OllamaTranslator(HttpClient client)
                     if (settings.ValidateQuality && !result.IsClean)
                         throw new FormatException(result.ToString());
                     output.AddRange(batch);
+                    progress?.Invoke(output.Count);
                     return;
                 }
                 catch (Exception ex) when (ex is FormatException or RetryableOllamaException)
@@ -128,6 +129,7 @@ public sealed partial class OllamaTranslator(HttpClient client)
                     var result = SubtitleValidator.Validate([source[index]], [cue], settings.TargetLanguage);
                     if (settings.ValidateQuality && !result.IsClean) throw new FormatException(result.ToString());
                     output.Add(cue);
+                    progress?.Invoke(output.Count);
                     return;
                 }
                 catch (Exception ex) when (ex is FormatException or RetryableOllamaException)

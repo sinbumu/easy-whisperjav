@@ -25,6 +25,7 @@ public sealed class QueueRunnerTests
         async Task<(JobState, string)> Execute(QueueItem item)
         {
             Assert.AreEqual(1, ++active);
+            Assert.IsNull(item.Elapsed);
             try
             {
                 await Task.Yield();
@@ -43,6 +44,7 @@ public sealed class QueueRunnerTests
         CollectionAssert.AreEqual(new[] { JobState.Completed, JobState.Failed, JobState.Completed },
             jobs.Select(item => item.State).ToArray());
         Assert.AreEqual(1, preparations);
+        Assert.IsTrue(jobs.All(item => item.Elapsed is { } elapsed && elapsed > TimeSpan.Zero));
 
         failSecond = false;
         started.Clear();
@@ -71,6 +73,8 @@ public sealed class QueueRunnerTests
         CollectionAssert.AreEqual(new[] { "first.wav", "second.wav" }, started);
         CollectionAssert.AreEqual(new[] { JobState.Completed, JobState.Cancelled, JobState.Waiting },
             jobs.Select(item => item.State).ToArray());
+        Assert.IsNotNull(jobs[1].Elapsed);
+        Assert.IsNull(jobs[2].Elapsed);
         CollectionAssert.AreEqual(new[] { jobs[1], jobs[2] }, QueueRunner.Select(jobs, false));
     }
 
@@ -89,6 +93,7 @@ public sealed class QueueRunnerTests
                 () => throw new AssertFailedException("Skipped files should not connect to Ollama."),
                 _ => { }, (_, _) => { }, default);
             Assert.AreEqual(JobState.Skipped, first.State);
+            Assert.IsNull(first.Elapsed);
 
             await QueueRunner.RunAsync([first, second], [first, second], settings,
                 () => Task.FromResult<Func<QueueItem, Task<(JobState, string)>>>(item =>

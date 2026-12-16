@@ -106,6 +106,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SetBusy(false);
     }
 
+    public void SetVideoRegion(QueueItem item, VideoRegion? region)
+    {
+        if (!IsIdle || !Jobs.Contains(item)) return;
+        item.SetOcrRegion(region);
+        SetBusy(false);
+    }
+
     public void RefreshSubtitleStatus(QueueItem item)
     {
         var translated = (item.Subtitles ?? MediaPaths.GetSubtitlePaths(item, Settings)).Translated;
@@ -129,7 +136,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RecordCompleted(QueueItem item)
     {
         if (item.State != JobState.Completed || item.Subtitles is null) return;
-        var entry = new HistoryEntry(item.Path, item.Subtitles, DateTimeOffset.Now);
+        var entry = new HistoryEntry(item.Path, item.Subtitles, DateTimeOffset.Now, item.Elapsed);
         try
         {
             store.SaveHistory(entry);
@@ -226,8 +233,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             async Task<Func<QueueItem, Task<(JobState State, string Detail)>>> PrepareAsync()
             {
                 var instructions = LoadPrompt();
-                var tools = EnvironmentDetector.FindWhisper(snapshot.WhisperPath)
-                    ?? throw new InvalidOperationException("WhisperJAV venv Scripts 폴더를 지정하세요.");
+                var tools = EnvironmentDetector.FindWhisper(snapshot.WhisperPath);
                 if (string.IsNullOrWhiteSpace(snapshot.Model))
                     throw new InvalidOperationException("설치된 Ollama 모델을 선택하세요.");
                 if (snapshot.BatchSize is < 1 or > 200 || snapshot.ContextTokens < 512 ||
@@ -238,8 +244,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 if (!installed.Contains(snapshot.Model, StringComparer.OrdinalIgnoreCase))
                     throw new InvalidOperationException("선택한 모델이 Ollama에 설치되어 있지 않습니다.");
 
-                return item => Task.Run(() => pipeline.RunAsync(item, snapshot, tools, instructions,
-                    state => dispatcher.Invoke(() => item.SetState(state)), AddLog, token), token);
+                var ocrInstructions = string.IsNullOrWhiteSpace(snapshot.InstructionsPath)
+                    ? TranslationPrompt.Template("japanese", "korean") : instructions;
+                return item => Task.Run(() => pipeline.RunAsync(item, snapshot, tools,
+                    MediaPaths.IsVideo(item.Path) ? ocrInstructions : instructions,
+                    state => dispatcher.Invoke(() => item.SetState(state)), AddLog, token,
+                    (fraction, label) => dispatcher.Invoke(() => item.ReportProgress(fraction, label))), token);
             }
             Status = $"처리한 파일 {finished}개 · 완료 {selected.Count(item => item.State == JobState.Completed)} · " +
                 $"건너뜀 {selected.Count(item => item.State == JobState.Skipped)} · 실패 {selected.Count(item => item.State == JobState.Failed)}";
